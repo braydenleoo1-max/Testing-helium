@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Helium chat</title>
+<style>
+:root{--bg:#f6f7fb;--fg:#171a2b;--box:#fff;--line:#d5d9e6;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#10121f;--fg:#eceefa;--box:#1b1e31;--line:#343954}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:720px;height:100vh;height:100dvh;display:flex;flex-direction:column;gap:8px;
+ padding:calc(12px + env(safe-area-inset-top)) 14px calc(12px + env(safe-area-inset-bottom));
+ background:var(--bg);color:var(--fg);font:16px/1.5 "Avenir Next",system-ui,sans-serif}
+h1{margin:0;font-size:22px}
+/* helium's emission lines */
+.spectrum{height:10px;flex:none;background:linear-gradient(90deg,#000 8%,#5b3cff 0 9.5%,#000 0 18%,#2f7bff 0 19.5%,#000 0 30%,#28e0b0 0 31%,#000 0 62%,#ffd23f 0 65%,#000 0 86%,#ff4a3d 0 87.5%,#000 0)}
+input[type=password],textarea,button{font:inherit;color:inherit;background:var(--box);border:1px solid var(--line);border-radius:8px;padding:10px}
+#key,textarea{width:100%}
+#log{flex:1;overflow:auto;min-height:0}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0}
+.me{margin-left:15%;background:var(--box);border-radius:12px;padding:8px 12px}
+.err{color:#e5484d}
+.row{display:flex;gap:8px;justify-content:space-between;align-items:center}
+small{opacity:.7}
+#go{background:#ffd23f;color:#171a2b;border:0;font-weight:600;padding:10px 24px}
+#go:disabled{opacity:.5}
+</style>
+</head>
+<body>
+<h1>Helium chat</h1>
+<div class="spectrum"></div>
+<input id="key" type="password" placeholder="Paste your Gemini API key" autocomplete="off">
+<label><input id="keep" type="checkbox"> Remember key on this device</label>
+<div id="log" aria-live="polite"></div>
+<small id="use"></small>
+<textarea id="q" rows="3" placeholder="Message Gemini Helium"></textarea>
+<div class="row"><button id="new">New chat</button><button id="go">Send</button></div>
+<script>
+const $=id=>document.getElementById(id);
+const URL_='https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent';
+let history=[];
+try{$('key').value=localStorage.getItem('gk')||'';$('keep').checked=!!$('key').value}catch(e){}
+
+function saveKey(){
+  try{$('keep').checked?localStorage.setItem('gk',$('key').value.trim()):localStorage.removeItem('gk')}catch(e){}
+}
+$('keep').onchange=$('key').onchange=saveKey;
+
+function add(cls,text){
+  const d=document.createElement('div');
+  d.className='msg '+cls;d.textContent=text;
+  $('log').append(d);d.scrollIntoView();
+  return d;
+}
+
+async function send(){
+  const key=$('key').value.trim(),text=$('q').value.trim();
+  if($('go').disabled)return;
+  if(!key||!text){add('err','Add your API key and a message first.');return}
+  saveKey();
+  add('me',text);
+  const out=add('ai','Thinking…');
+  $('go').disabled=$('new').disabled=true;$('q').value='';
+  const user={role:'user',parts:[{text}]};
+  try{
+    const r=await fetch(URL_,{method:'POST',
+      headers:{'Content-Type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify({contents:[...history,user]})});
+    const data=await r.json();
+    if(!r.ok)throw new Error(r.status===429
+      ?'Rate limit reached. Wait a minute. If it keeps happening, you may be out of requests for today.'
+      :data.error?.message||'Request failed ('+r.status+')');
+    const c=data.candidates?.[0];
+    const reply=(c?.content?.parts||[]).filter(p=>!p.thought).map(p=>p.text||'').join('');
+    if(!reply)throw new Error('No text came back ('+(c?.finishReason||data.promptFeedback?.blockReason||'unknown reason')+').');
+    history.push(user,c.content);
+    out.textContent=reply;
+    $('use').textContent='Last request used '+(data.usageMetadata?.promptTokenCount??'?')+' input tokens';
+  }catch(e){
+    out.className='msg err';out.textContent=e.message;$('q').value=text;
+  }
+  $('go').disabled=$('new').disabled=false;
+}
+
+$('go').onclick=send;
+$('q').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))send()};
+$('new').onclick=()=>{history=[];$('log').textContent='';$('use').textContent=''};
+</script>
+</body>
+</html>
